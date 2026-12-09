@@ -1,21 +1,16 @@
 {
- "updated": "2026-11-25 09:18",
+ "updated": "2026-12-09 14:47",
  "ranking": [
   [
-   "Slovakia",
-   2
-  ],
-  [
-   "Bulgaria",
-   1
-  ],
-  [
-   "Spain",
-   1
-  ],
-  [
-   "Sweden",
+   "Switzerland",
    1
   ]
- ]
+ ],
+ "engagement": {
+  "total": 1,
+  "countries": 1,
+  "invited": null,
+  "signed_up": null,
+  "sent": null
+ }
 }
