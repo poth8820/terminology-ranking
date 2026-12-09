@@ -56,11 +56,18 @@ class Rows(HTMLParser):
             self.cell.append(data)
 
 
+class NotReady(Exception):
+    """The statistics cannot be read right now (survey inactive, deleted, or LimeSurvey unreachable)."""
+
+
 def read_stats():
     """Returns (country counts, route counts {"I": invited, "S": signed up}, total responses)."""
     req = urllib.request.Request(STATS_URL, headers={"User-Agent": "terminology-survey-leaderboard"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        page = r.read().decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            page = r.read().decode("utf-8", "replace")
+    except Exception as e:      # HTTP error, timeout, LimeSurvey down
+        raise NotReady("could not open %s (%s)" % (STATS_URL, e))
     parser = Rows()
     parser.feed(page)
     counts, route = {}, {}
@@ -81,8 +88,8 @@ def read_stats():
         if m and n:
             counts[m.group(1)] = counts.get(m.group(1), 0) + int(row[1].replace(",", ""))
     if not counts:
-        raise SystemExit("No country counts found at %s. Is public statistics switched on for the survey, "
-                         "and the country question marked for public statistics?" % STATS_URL)
+        raise NotReady("no country counts at %s. Is the survey active, with public statistics switched on "
+                       "and the country question marked for public statistics?" % STATS_URL)
     return counts, route, total
 
 
@@ -176,7 +183,14 @@ def write_page(stamp, path, engagement=None):
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
-    counts, route, total = read_stats()
+    try:
+        counts, route, total = read_stats()
+    except NotReady as e:
+        # Not an error: the page simply stays as it is until the statistics can be read again. Ending
+        # successfully avoids a failure e-mail for every run while the survey is inactive. The run's
+        # summary on GitHub still shows this warning.
+        print("::warning::Ranking not updated: %s" % e)
+        return
     ranking = sorted(((c, n) for c, n in counts.items() if n >= MIN_PARTICIPANTS), key=lambda x: (-x[1], x[0]))
     if TOP_N:
         ranking = ranking[:TOP_N]
