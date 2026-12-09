@@ -2,7 +2,11 @@
 """Country ranking and community engagement for the plant-microbiome vocabulary survey, updated automatically.
 
 Reads the survey's public statistics page on LimeSurvey (country and route questions), draws the
-ranking, and writes a small thank-you page with the chart and the engagement figures into docs/. LimeSurvey sends
+ranking, and writes into docs/:
+  index.html     neutral page "How is our community doing?" (linked from the reminder e-mails)
+  thanks.html    the same with "Thank you, all terms are done" (LimeSurvey sends finishers there)
+  community.png  one picture with the engagement figures and the top countries, shown in the reminders
+  leaderboard.png, leaderboard.json LimeSurvey sends
 participants to that page when they submit the survey.
 
 Runs every 15 minutes on GitHub (see .github/workflows/leaderboard.yml); nothing to do by hand.
@@ -29,6 +33,7 @@ MIN_PARTICIPANTS = 1      # countries with fewer participants are not shown (1 =
 TERMS            = 10     # terms per participant, for the thank-you text
 OUT_DIR          = "docs"
 PAGE_TITLE       = "Plant-microbiome vocabulary challenge"
+EMAIL_TOP_N      = 10     # countries in the picture for the reminder e-mails (community.png)
 # -------------------------------------------------------------------------
 
 STATS_URL = "%s/index.php/statistics_user/%s?language=%s" % (LIMESURVEY.rstrip("/"), SURVEY_ID, LANGUAGE)
@@ -121,11 +126,67 @@ def draw(ranking, path):
     plt.close(fig)
 
 
+def draw_email(ranking, e, path):
+    """One picture for the reminder e-mails: engagement figures on top, then the top countries."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    green, grey = "#4a8f3c", "#555555"
+    top = ranking[:EMAIL_TOP_N]
+    lines = []
+    if e and e.get("total") is not None:
+        lines.append(("%d people from %d countr%s have taken part so far."
+                      % (e["total"], e["countries"], "y" if e["countries"] == 1 else "ies"), 12, "#222222", True))
+        if e.get("invited") is not None and e.get("sent"):
+            pct = min(100.0, 100.0 * e["invited"] / e["sent"])
+            lines.append(("Of the %d colleagues we invited personally, %d have taken part (%.0f%%)."
+                          % (e["sent"], e["invited"], pct), 10, grey, False))
+            lines.append(("BAR", pct / 100.0, None, None))
+        if e.get("signed_up"):
+            lines.append(("%d more joined through the general link or a QR code." % e["signed_up"], 10, grey, False))
+    head_in = 0.55 + 0.3 * len(lines) + 0.1
+    bars_in = 0.36 * max(len(top), 1) + 0.6
+    W, H = 5.6, head_in + bars_in
+    fig = plt.figure(figsize=(W, H), dpi=200)
+    y = H - 0.45
+    fig.text(0.25 / W, y / H, "How is our community doing?", fontsize=14, weight="bold", color="#222222")
+    for text, size, color, bold in lines:
+        y -= 0.3
+        if text == "BAR":           # progress bar for the invited share, right under its sentence
+            bar = fig.add_axes([0.25 / W, (y + 0.08) / H, (W - 0.5) / W, 0.12 / H])
+            bar.barh([0], [1], color="#e6eee3", height=1)
+            bar.barh([0], [size], color=green, height=1)
+            bar.set_xlim(0, 1); bar.axis("off")
+            continue
+        fig.text(0.25 / W, y / H, text, fontsize=size, color=color, weight="bold" if bold else "normal")
+    ax = fig.add_axes([1.9 / W, 0.15 / H, (W - 2.5) / W, (bars_in - 0.55) / H])
+    if top:
+        names = [c for c, _ in top][::-1]
+        values = [n for _, n in top][::-1]
+        bars = ax.barh(names, values, color=green, height=0.62)
+        for b, v in zip(bars, values):
+            ax.text(b.get_width() + max(values) * 0.02, b.get_y() + b.get_height() / 2, str(v),
+                    va="center", fontsize=9, color="#333333")
+        ax.set_xlim(0, max(values) * 1.18)
+        ax.tick_params(axis="y", length=0, labelsize=10)
+    else:
+        ax.text(0.5, 0.5, "The ranking appears with the first participants.", ha="center", va="center",
+                fontsize=10, color=grey, transform=ax.transAxes)
+        ax.set_yticks([])
+    ax.set_xticks([])
+    for side in ("top", "right", "bottom", "left"):
+        ax.spines[side].set_visible(False)
+    ax.set_title("Participants per country" + (" (top %d)" % EMAIL_TOP_N if len(ranking) > EMAIL_TOP_N else ""),
+                 fontsize=10.5, loc="left", color="#222222", pad=8)
+    fig.savefig(path)
+    plt.close(fig)
+
+
 def engagement_html(e):
     """The community-engagement block under the chart."""
     if not e or e.get("total") is None:
         return ""
-    parts = ['  <h2>How engaged is our community?</h2>']
+    parts = ['  <h2>Community engagement</h2>']
     parts.append('  <p><span class="big">%d</span> people have taken part so far, from %d countr%s.</p>'
                  % (e["total"], e["countries"], "y" if e["countries"] == 1 else "ies"))
     inv, sent, sig = e.get("invited"), e.get("sent"), e.get("signed_up")
@@ -143,7 +204,7 @@ def engagement_html(e):
     return "\n".join(parts)
 
 
-def write_page(stamp, path, engagement=None):
+def write_page(stamp, path, engagement=None, thanks=False):
     page = """<!doctype html>
 <html lang="en">
 <head>
@@ -166,15 +227,19 @@ def write_page(stamp, path, engagement=None):
 </head>
 <body>
 <main>
-  <h1>Thank you, all %(terms)d terms are done.</h1>
-  <div class="note">Your ratings now count for your country. You may close this window.</div>
+%(head)s
   <img src="leaderboard.png?v=%(v)s" alt="Participants per country">
 %(engagement)s
   <p class="small">%(scope)sLast change: %(stamp)s UTC. Updated automatically.</p>
 </main>
 </body>
 </html>
-""" % {"title": html.escape(PAGE_TITLE), "terms": TERMS, "v": re.sub(r"\D", "", stamp),
+""" % {"title": html.escape(PAGE_TITLE), "v": re.sub(r"\D", "", stamp),
+       "head": ('  <h1>Thank you, all %d terms are done.</h1>\n'
+                '  <div class="note">Your ratings now count for your country. You may close this window.</div>' % TERMS
+                if thanks else
+                '  <h1>How is our community doing?</h1>\n'
+                '  <p>%s (COST Action MiCropBiomes): participants per country so far.</p>' % html.escape(PAGE_TITLE)),
        "stamp": stamp, "engagement": engagement_html(engagement),
        "scope": "" if MIN_PARTICIPANTS <= 1 else "Countries with at least %d participants. " % MIN_PARTICIPANTS}
     with open(path, "w", encoding="utf-8") as f:
@@ -210,12 +275,14 @@ def main():
         with open(data_path, encoding="utf-8") as f:
             previous_eng = json.load(f).get("engagement")
     if (previous == [list(x) for x in ranking] and previous_eng == engagement
-            and os.path.exists(os.path.join(OUT_DIR, "index.html"))):
+            and all(os.path.exists(os.path.join(OUT_DIR, f)) for f in ("index.html", "thanks.html", "community.png"))):
         print("No change since the last run.")
         return
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
     draw(ranking, os.path.join(OUT_DIR, "leaderboard.png"))
     write_page(stamp, os.path.join(OUT_DIR, "index.html"), engagement)
+    write_page(stamp, os.path.join(OUT_DIR, "thanks.html"), engagement, thanks=True)
+    draw_email(ranking, engagement, os.path.join(OUT_DIR, "community.png"))
     with open(data_path, "w", encoding="utf-8") as f:
         json.dump({"updated": stamp, "ranking": ranking, "engagement": engagement}, f, ensure_ascii=False, indent=1)
     print("Updated %s:" % stamp)
