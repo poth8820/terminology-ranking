@@ -1,9 +1,16 @@
 name: Update country ranking
 
 on:
+  # Main trigger: the NAS starts this workflow every 10 minutes through the GitHub API (see README).
+  # GitHub's own schedule is only a backup: it is throttled and may start hours late.
   schedule:
-    - cron: "*/15 * * * *"      # every 15 minutes; "23 * * * *" = every hour, "23 */3 * * *" = every 3 hours
-  workflow_dispatch:            # "Run workflow" button for a manual update
+    - cron: "17 * * * *"        # backup, once an hour
+  workflow_dispatch:            # "Run workflow" button, and the trigger used by the NAS
+
+# Runs never overlap: a second run waits until the first has published.
+concurrency:
+  group: leaderboard
+  cancel-in-progress: false
 
 permissions:
   contents: write
