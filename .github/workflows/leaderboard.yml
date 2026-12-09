@@ -2,8 +2,8 @@ name: Update country ranking
 
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *" # Runs at 7, 22, 37, and 52 minutes past the hour  
-      workflow_dispatch:            # "Run workflow" button for a manual update
+    - cron: "*/15 * * * *"      # every 15 minutes; "23 * * * *" = every hour, "23 */3 * * *" = every 3 hours
+  workflow_dispatch:            # "Run workflow" button for a manual update
 
 permissions:
   contents: write
@@ -21,6 +21,7 @@ jobs:
         env:
           LIMESURVEY: ${{ vars.LIMESURVEY }}
           SURVEY_ID: ${{ vars.SURVEY_ID }}
+          INVITATIONS_SENT: ${{ vars.INVITATIONS_SENT }}
         run: python3 update_leaderboard.py
       - name: Publish if the ranking changed
         run: |
@@ -28,4 +29,3 @@ jobs:
           git config user.email "ranking-bot@users.noreply.github.com"
           git add docs
           git diff --cached --quiet || (git commit -m "Update country ranking" && git push)
-
