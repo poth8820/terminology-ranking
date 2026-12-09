@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Country ranking for the plant-microbiome vocabulary survey, updated automatically.
+"""Country ranking and community engagement for the plant-microbiome vocabulary survey, updated automatically.
 
-Reads the survey's public statistics page on LimeSurvey (country question only), draws the
-ranking, and writes a small thank-you page with the chart into docs/. LimeSurvey sends
+Reads the survey's public statistics page on LimeSurvey (country and route questions), draws the
+ranking, and writes a small thank-you page with the chart and the engagement figures into docs/. LimeSurvey sends
 participants to that page when they submit the survey.
 
 Runs every 15 minutes on GitHub (see .github/workflows/leaderboard.yml); nothing to do by hand.
@@ -20,9 +20,12 @@ from html.parser import HTMLParser
 # ---------------------------------------------------------------- settings
 LIMESURVEY       = os.environ.get("LIMESURVEY", "https://limesurvey.zhaw.ch")
 SURVEY_ID        = os.environ.get("SURVEY_ID", "915388")      # the ID LimeSurvey shows after import
+# Number of personal invitations sent from our own address lists (GitHub variable INVITATIONS_SENT).
+# Raise it after each batch of invitations; leave it empty to show the counts without a percentage.
+INVITATIONS_SENT = os.environ.get("INVITATIONS_SENT", "").strip()
 LANGUAGE         = "en"
 TOP_N            = 0      # bars in the chart; 0 = every country with MIN_PARTICIPANTS or more
-MIN_PARTICIPANTS = 1      # countries with fewer participants are not shown (anonymity)
+MIN_PARTICIPANTS = 1      # countries with fewer participants are not shown (1 = every country)
 TERMS            = 10     # terms per participant, for the thank-you text
 OUT_DIR          = "docs"
 PAGE_TITLE       = "Plant-microbiome vocabulary challenge"
@@ -53,13 +56,23 @@ class Rows(HTMLParser):
             self.cell.append(data)
 
 
-def read_counts():
+def read_stats():
+    """Returns (country counts, route counts {"I": invited, "S": signed up}, total responses)."""
     req = urllib.request.Request(STATS_URL, headers={"User-Agent": "terminology-survey-leaderboard"})
     with urllib.request.urlopen(req, timeout=60) as r:
         page = r.read().decode("utf-8", "replace")
     parser = Rows()
     parser.feed(page)
-    counts = {}
+    counts, route = {}, {}
+    text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", page)).split())
+    m = re.search(r"Total records in survey\s*:\s*([\d,]+)", text)
+    total = int(m.group(1).replace(",", "")) if m else None
+    for row in parser.rows:
+        if len(row) >= 2:
+            r = re.fullmatch(r".+ \(([IS])\)", row[0])
+            n = re.fullmatch(r"\d+", row[1].replace(",", ""))
+            if r and n:
+                route[r.group(1)] = int(n.group(0))
     for row in parser.rows:
         if len(row) < 2:
             continue
@@ -70,7 +83,7 @@ def read_counts():
     if not counts:
         raise SystemExit("No country counts found at %s. Is public statistics switched on for the survey, "
                          "and the country question marked for public statistics?" % STATS_URL)
-    return counts
+    return counts, route, total
 
 
 def draw(ranking, path):
@@ -88,8 +101,9 @@ def draw(ranking, path):
         ax.set_xlim(0, max(values) * 1.18)
         ax.tick_params(axis="y", length=0, labelsize=10)
     else:
-        ax.text(0.5, 0.5, "The ranking appears once %d people\nfrom the same country have taken part."
-                % MIN_PARTICIPANTS, ha="center", va="center", fontsize=10, color="#555555", transform=ax.transAxes)
+        msg = ("The ranking appears with the first participants." if MIN_PARTICIPANTS <= 1 else
+               "The ranking appears once %d people\nfrom the same country have taken part." % MIN_PARTICIPANTS)
+        ax.text(0.5, 0.5, msg, ha="center", va="center", fontsize=10, color="#555555", transform=ax.transAxes)
         ax.set_yticks([])
     ax.set_xticks([])
     for side in ("top", "right", "bottom", "left"):
@@ -100,7 +114,29 @@ def draw(ranking, path):
     plt.close(fig)
 
 
-def write_page(stamp, path):
+def engagement_html(e):
+    """The community-engagement block under the chart."""
+    if not e or e.get("total") is None:
+        return ""
+    parts = ['  <h2>How engaged is our community?</h2>']
+    parts.append('  <p><span class="big">%d</span> people have taken part so far, from %d countr%s.</p>'
+                 % (e["total"], e["countries"], "y" if e["countries"] == 1 else "ies"))
+    inv, sent, sig = e.get("invited"), e.get("sent"), e.get("signed_up")
+    if inv is not None and sent:
+        pct = min(100.0, 100.0 * inv / sent)
+        parts.append('  <p>Of the <strong>%d</strong> colleagues we invited personally, <strong>%d</strong> have '
+                     'taken part (<strong>%.0f%%</strong>).</p>' % (sent, inv, pct))
+        parts.append('  <div class="bar" role="img" aria-label="%.0f%% of invited people have taken part">'
+                     '<span style="width:%.1f%%"></span></div>' % (pct, pct))
+    elif inv is not None:
+        parts.append('  <p><strong>%d</strong> took part after a personal invitation.</p>' % inv)
+    if sig:
+        parts.append('  <p><strong>%d</strong> more joined through the general link or a QR code.</p>' % sig)
+    parts.append('  <p class="small">Taking part = at least the first page answered.</p>')
+    return "\n".join(parts)
+
+
+def write_page(stamp, path, engagement=None):
     page = """<!doctype html>
 <html lang="en">
 <head>
@@ -115,6 +151,10 @@ def write_page(stamp, path):
   .note { border-left: 4px solid #4a8f3c; background: #f3f8f1; padding: 0.6em 1em; margin: 1rem 0 1.5rem; }
   img { max-width: 100%%; height: auto; display: block; }
   .small { color: #666666; font-size: 0.85rem; margin-top: 0.5rem; }
+  h2 { font-size: 1.05rem; margin: 2rem 0 0.5rem; }
+  .big { font-size: 1.6rem; font-weight: 600; color: #2f6b25; }
+  .bar { height: 14px; background: #e6eee3; border-radius: 7px; overflow: hidden; margin: 0.4rem 0 0.2rem; }
+  .bar span { display: block; height: 100%%; background: #4a8f3c; }
 </style>
 </head>
 <body>
@@ -122,19 +162,21 @@ def write_page(stamp, path):
   <h1>Thank you, all %(terms)d terms are done.</h1>
   <div class="note">Your ratings now count for your country. You may close this window.</div>
   <img src="leaderboard.png?v=%(v)s" alt="Participants per country">
-  <p class="small">Countries with at least %(min)d participants. Last change: %(stamp)s UTC. Updated automatically every 15 minutes.</p>
+%(engagement)s
+  <p class="small">%(scope)sLast change: %(stamp)s UTC. Updated automatically.</p>
 </main>
 </body>
 </html>
 """ % {"title": html.escape(PAGE_TITLE), "terms": TERMS, "v": re.sub(r"\D", "", stamp),
-       "min": MIN_PARTICIPANTS, "stamp": stamp}
+       "stamp": stamp, "engagement": engagement_html(engagement),
+       "scope": "" if MIN_PARTICIPANTS <= 1 else "Countries with at least %d participants. " % MIN_PARTICIPANTS}
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
 
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
-    counts = read_counts()
+    counts, route, total = read_stats()
     ranking = sorted(((c, n) for c, n in counts.items() if n >= MIN_PARTICIPANTS), key=lambda x: (-x[1], x[0]))
     if TOP_N:
         ranking = ranking[:TOP_N]
@@ -143,17 +185,29 @@ def main():
     if os.path.exists(data_path):
         with open(data_path, encoding="utf-8") as f:
             previous = json.load(f).get("ranking")
-    if previous == [list(x) for x in ranking] and os.path.exists(os.path.join(OUT_DIR, "index.html")):
+    try:
+        sent = int(INVITATIONS_SENT) if INVITATIONS_SENT else None
+    except ValueError:
+        raise SystemExit("INVITATIONS_SENT must be a whole number, not %r." % INVITATIONS_SENT)
+    engagement = {"total": total, "countries": sum(1 for n in counts.values() if n > 0),
+                  "invited": route.get("I"), "signed_up": route.get("S"), "sent": sent}
+    previous_eng = None
+    if os.path.exists(data_path):
+        with open(data_path, encoding="utf-8") as f:
+            previous_eng = json.load(f).get("engagement")
+    if (previous == [list(x) for x in ranking] and previous_eng == engagement
+            and os.path.exists(os.path.join(OUT_DIR, "index.html"))):
         print("No change since the last run.")
         return
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
     draw(ranking, os.path.join(OUT_DIR, "leaderboard.png"))
-    write_page(stamp, os.path.join(OUT_DIR, "index.html"))
+    write_page(stamp, os.path.join(OUT_DIR, "index.html"), engagement)
     with open(data_path, "w", encoding="utf-8") as f:
-        json.dump({"updated": stamp, "ranking": ranking}, f, ensure_ascii=False, indent=1)
+        json.dump({"updated": stamp, "ranking": ranking, "engagement": engagement}, f, ensure_ascii=False, indent=1)
     print("Updated %s:" % stamp)
     for i, (c, n) in enumerate(ranking, 1):
         print("  %d. %s: %d" % (i, c, n))
+    print("Engagement:", engagement)
     hidden = sum(1 for n in counts.values() if 0 < n < MIN_PARTICIPANTS)
     if hidden:
         print("%d countr%s not shown (fewer than %d participants)." % (hidden, "y" if hidden == 1 else "ies", MIN_PARTICIPANTS))
