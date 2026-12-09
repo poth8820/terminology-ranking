@@ -1,16 +1,16 @@
 {
- "updated": "2026-12-09 15:47",
+ "updated": "2026-12-09 16:10",
  "ranking": [
   [
-   "Switzerland",
+   "Bolivia",
    1
   ]
  ],
  "engagement": {
   "total": 1,
   "countries": 1,
-  "invited": null,
-  "signed_up": null,
+  "invited": 1,
+  "signed_up": 0,
   "sent": 0
  }
 }
