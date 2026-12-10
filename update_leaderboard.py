@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Country ranking and community engagement for the plant-microbiome vocabulary survey, updated automatically.
-
+"""Country ranking and community engagement for the plant-microbiome terminology survey, updated automatically.
+ 
 Reads the survey's public statistics page on LimeSurvey (country and route questions), draws the
 ranking, and writes into docs/:
   index.html     neutral page "How is our community doing?" (linked from the reminder e-mails)
@@ -8,7 +8,7 @@ ranking, and writes into docs/:
   community.png  one picture with the engagement figures and the top countries, shown in the reminders
   leaderboard.png, leaderboard.json LimeSurvey sends
 participants to that page when they submit the survey.
-
+ 
 Runs every 15 minutes on GitHub (see .github/workflows/leaderboard.yml); nothing to do by hand.
 To try it on your own computer:   pip install matplotlib   then   python3 update_leaderboard.py
 """
@@ -18,9 +18,11 @@ import json
 import os
 import re
 import sys
+import time
+import urllib.error
 import urllib.request
 from html.parser import HTMLParser
-
+ 
 # ---------------------------------------------------------------- settings
 LIMESURVEY       = os.environ.get("LIMESURVEY", "https://limesurvey.zhaw.ch")
 SURVEY_ID        = os.environ.get("SURVEY_ID", "915388")      # the ID LimeSurvey shows after import
@@ -32,13 +34,16 @@ TOP_N            = 0      # bars in the chart; 0 = every country with MIN_PARTIC
 MIN_PARTICIPANTS = 1      # countries with fewer participants are not shown (1 = every country)
 TERMS            = 10     # terms per participant, for the thank-you text
 OUT_DIR          = "docs"
-PAGE_TITLE       = "Plant-microbiome vocabulary challenge"
+PAGE_TITLE       = "Plant-microbiome terminology challenge"
+TIMEOUT_S        = 90     # seconds to wait for LimeSurvey's statistics page
+ATTEMPTS         = 3      # tries per run before leaving the page as it is
+RETRY_WAIT_S     = 20     # pause between tries
 EMAIL_TOP_N      = 10     # countries in the picture for the reminder e-mails (community.png)
 # -------------------------------------------------------------------------
-
+ 
 STATS_URL = "%s/index.php/statistics_user/%s?language=%s" % (LIMESURVEY.rstrip("/"), SURVEY_ID, LANGUAGE)
-
-
+ 
+ 
 class Rows(HTMLParser):
     """Collects the text of every table cell, row by row."""
     def __init__(self):
@@ -59,20 +64,32 @@ class Rows(HTMLParser):
     def handle_data(self, data):
         if self.cell is not None:
             self.cell.append(data)
-
-
+ 
+ 
 class NotReady(Exception):
     """The statistics cannot be read right now (survey inactive, deleted, or LimeSurvey unreachable)."""
-
-
+ 
+ 
 def read_stats():
     """Returns (country counts, route counts {"I": invited, "S": signed up}, total responses)."""
     req = urllib.request.Request(STATS_URL, headers={"User-Agent": "terminology-survey-leaderboard"})
-    try:
-        with urllib.request.urlopen(req, timeout=60) as r:
-            page = r.read().decode("utf-8", "replace")
-    except Exception as e:      # HTTP error, timeout, LimeSurvey down
-        raise NotReady("could not open %s (%s)" % (STATS_URL, e))
+    # LimeSurvey sometimes answers slowly; try up to ATTEMPTS times before giving up for this run.
+    # An HTTP error (survey inactive or deleted) is not retried: waiting would not change it.
+    page, last = None, None
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+                page = r.read().decode("utf-8", "replace")
+            break
+        except urllib.error.HTTPError as e:
+            raise NotReady("could not open %s (%s)" % (STATS_URL, e))
+        except Exception as e:      # timeout, connection refused or reset, DNS
+            last = e
+            print("Attempt %d of %d failed: %s" % (attempt, ATTEMPTS, e))
+            if attempt < ATTEMPTS:
+                time.sleep(RETRY_WAIT_S)
+    if page is None:
+        raise NotReady("could not open %s after %d attempts (%s)" % (STATS_URL, ATTEMPTS, last))
     parser = Rows()
     parser.feed(page)
     counts, route = {}, {}
@@ -96,8 +113,8 @@ def read_stats():
         raise NotReady("no country counts at %s. Is the survey active, with public statistics switched on "
                        "and the country question marked for public statistics?" % STATS_URL)
     return counts, route, total
-
-
+ 
+ 
 def draw(ranking, path):
     import matplotlib
     matplotlib.use("Agg")
@@ -124,8 +141,8 @@ def draw(ranking, path):
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
-
-
+ 
+ 
 def draw_email(ranking, e, path):
     """One picture for the reminder e-mails: engagement figures on top, then the top countries."""
     import matplotlib
@@ -180,8 +197,8 @@ def draw_email(ranking, e, path):
                  fontsize=10.5, loc="left", color="#222222", pad=8)
     fig.savefig(path)
     plt.close(fig)
-
-
+ 
+ 
 def engagement_html(e):
     """The community-engagement block under the chart."""
     if not e or e.get("total") is None:
@@ -202,8 +219,8 @@ def engagement_html(e):
         parts.append('  <p><strong>%d</strong> more joined through the general link or a QR code.</p>' % sig)
     parts.append('  <p class="small">Taking part = at least the first page answered.</p>')
     return "\n".join(parts)
-
-
+ 
+ 
 def write_page(stamp, path, engagement=None, thanks=False):
     page = """<!doctype html>
 <html lang="en">
@@ -244,8 +261,8 @@ def write_page(stamp, path, engagement=None, thanks=False):
        "scope": "" if MIN_PARTICIPANTS <= 1 else "Countries with at least %d participants. " % MIN_PARTICIPANTS}
     with open(path, "w", encoding="utf-8") as f:
         f.write(page)
-
-
+ 
+ 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     try:
@@ -292,7 +309,8 @@ def main():
     hidden = sum(1 for n in counts.values() if 0 < n < MIN_PARTICIPANTS)
     if hidden:
         print("%d countr%s not shown (fewer than %d participants)." % (hidden, "y" if hidden == 1 else "ies", MIN_PARTICIPANTS))
-
-
+ 
+ 
 if __name__ == "__main__":
     main()
+ 
