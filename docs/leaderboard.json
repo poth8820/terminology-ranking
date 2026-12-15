@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-15 13:45",
+ "updated": "2026-12-15 16:18",
  "ranking": [
   [
    "Spain",
@@ -15,6 +15,10 @@
   "countries": 2,
   "invited": 3,
   "signed_up": 0,
-  "sent": 7
+  "sent": 7,
+  "wording": [
+   "Participants per country (started the survey)",
+   "Counted from the first page answered; the 10 terms can be finished later."
+  ]
  }
 }
