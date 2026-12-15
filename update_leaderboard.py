@@ -38,7 +38,11 @@ PAGE_TITLE       = "Plant-microbiome terminology challenge"
 TIMEOUT_S        = 90     # seconds to wait for LimeSurvey's statistics page
 ATTEMPTS         = 3      # tries per run before leaving the page as it is
 RETRY_WAIT_S     = 20     # pause between tries
-EMAIL_TOP_N      = 10     # countries in the picture for the reminder e-mails (community.png)
+EMAIL_TOP_N      = 10
+# Wording of the counts. LimeSurvey's public statistics count everyone who has answered the first page,
+# finished or not, so the labels say "started", not "completed".
+CHART_TITLE      = "Participants per country (started the survey)"
+COUNT_NOTE       = "Counted from the first page answered; the 10 terms can be finished later."     # countries in the picture for the reminder e-mails (community.png)
 # -------------------------------------------------------------------------
  
 STATS_URL = "%s/index.php/statistics_user/%s?language=%s" % (LIMESURVEY.rstrip("/"), SURVEY_ID, LANGUAGE)
@@ -137,7 +141,7 @@ def draw(ranking, path):
     ax.set_xticks([])
     for side in ("top", "right", "bottom", "left"):
         ax.spines[side].set_visible(False)
-    ax.set_title("Participants per country", fontsize=11, loc="left", color="#222222", pad=10)
+    ax.set_title(CHART_TITLE, fontsize=11, loc="left", color="#222222", pad=10)
     fig.tight_layout()
     fig.savefig(path)
     plt.close(fig)
@@ -152,11 +156,11 @@ def draw_email(ranking, e, path):
     top = ranking[:EMAIL_TOP_N]
     lines = []
     if e and e.get("total") is not None:
-        lines.append(("%d people from %d countr%s have taken part so far."
+        lines.append(("%d people from %d countr%s have started the survey so far."
                       % (e["total"], e["countries"], "y" if e["countries"] == 1 else "ies"), 12, "#222222", True))
         if e.get("invited") is not None and e.get("sent"):
             pct = min(100.0, 100.0 * e["invited"] / e["sent"])
-            lines.append(("Of the %d colleagues we invited personally, %d have taken part (%.0f%%)."
+            lines.append(("Of the %d colleagues we invited personally, %d have started (%.0f%%)."
                           % (e["sent"], e["invited"], pct), 10, grey, False))
             lines.append(("BAR", pct / 100.0, None, None))
         if e.get("signed_up"):
@@ -193,7 +197,8 @@ def draw_email(ranking, e, path):
     ax.set_xticks([])
     for side in ("top", "right", "bottom", "left"):
         ax.spines[side].set_visible(False)
-    ax.set_title("Participants per country" + (" (top %d)" % EMAIL_TOP_N if len(ranking) > EMAIL_TOP_N else ""),
+    ax.set_title(CHART_TITLE.replace("Participants per country", "Participants per country"
+                 + (", top %d" % EMAIL_TOP_N if len(ranking) > EMAIL_TOP_N else "")),
                  fontsize=10.5, loc="left", color="#222222", pad=8)
     fig.savefig(path)
     plt.close(fig)
@@ -204,20 +209,20 @@ def engagement_html(e):
     if not e or e.get("total") is None:
         return ""
     parts = ['  <h2>Community engagement</h2>']
-    parts.append('  <p><span class="big">%d</span> people have taken part so far, from %d countr%s.</p>'
+    parts.append('  <p><span class="big">%d</span> people from %d countr%s have started the survey so far.</p>'
                  % (e["total"], e["countries"], "y" if e["countries"] == 1 else "ies"))
     inv, sent, sig = e.get("invited"), e.get("sent"), e.get("signed_up")
     if inv is not None and sent:
         pct = min(100.0, 100.0 * inv / sent)
         parts.append('  <p>Of the <strong>%d</strong> colleagues we invited personally, <strong>%d</strong> have '
-                     'taken part (<strong>%.0f%%</strong>).</p>' % (sent, inv, pct))
-        parts.append('  <div class="bar" role="img" aria-label="%.0f%% of invited people have taken part">'
+                     'started (<strong>%.0f%%</strong>).</p>' % (sent, inv, pct))
+        parts.append('  <div class="bar" role="img" aria-label="%.0f%% of invited people have started">'
                      '<span style="width:%.1f%%"></span></div>' % (pct, pct))
     elif inv is not None:
-        parts.append('  <p><strong>%d</strong> took part after a personal invitation.</p>' % inv)
+        parts.append('  <p><strong>%d</strong> started after a personal invitation.</p>' % inv)
     if sig:
         parts.append('  <p><strong>%d</strong> more joined through the general link or a QR code.</p>' % sig)
-    parts.append('  <p class="small">Taking part = at least the first page answered.</p>')
+    parts.append('  <p class="small">%s</p>' % html.escape(COUNT_NOTE))
     return "\n".join(parts)
  
  
@@ -245,18 +250,18 @@ def write_page(stamp, path, engagement=None, thanks=False):
 <body>
 <main>
 %(head)s
-  <img src="leaderboard.png?v=%(v)s" alt="Participants per country">
+  <img src="leaderboard.png?v=%(v)s" alt="%(alt)s">
 %(engagement)s
   <p class="small">%(scope)sLast change: %(stamp)s UTC. Updated automatically.</p>
 </main>
 </body>
 </html>
-""" % {"title": html.escape(PAGE_TITLE), "v": re.sub(r"\D", "", stamp),
+""" % {"title": html.escape(PAGE_TITLE), "v": re.sub(r"\D", "", stamp), "alt": html.escape(CHART_TITLE),
        "head": ('  <h1>Thank you, all %d terms are done.</h1>\n'
                 '  <div class="note">Your ratings now count for your country. You may close this window.</div>' % TERMS
                 if thanks else
                 '  <h1>How is our community doing?</h1>\n'
-                '  <p>%s (COST Action MiCropBiomes): participants per country so far.</p>' % html.escape(PAGE_TITLE)),
+                '  <p>%s (COST Action MiCropBiomes): participants per country who have started the survey.</p>' % html.escape(PAGE_TITLE)),
        "stamp": stamp, "engagement": engagement_html(engagement),
        "scope": "" if MIN_PARTICIPANTS <= 1 else "Countries with at least %d participants. " % MIN_PARTICIPANTS}
     with open(path, "w", encoding="utf-8") as f:
@@ -286,7 +291,8 @@ def main():
     except ValueError:
         raise SystemExit("INVITATIONS_SENT must be a whole number, not %r." % INVITATIONS_SENT)
     engagement = {"total": total, "countries": sum(1 for n in counts.values() if n > 0),
-                  "invited": route.get("I"), "signed_up": route.get("S"), "sent": sent}
+                  "invited": route.get("I"), "signed_up": route.get("S"), "sent": sent,
+                  "wording": [CHART_TITLE, COUNT_NOTE]}   # a change of wording also republishes the page
     previous_eng = None
     if os.path.exists(data_path):
         with open(data_path, encoding="utf-8") as f:
