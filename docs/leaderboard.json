@@ -1,10 +1,15 @@
 {
- "updated": "2026-12-15 11:00",
- "ranking": [],
+ "updated": "2026-12-15 13:00",
+ "ranking": [
+  [
+   "Spain",
+   1
+  ]
+ ],
  "engagement": {
-  "total": 1,
-  "countries": 0,
-  "invited": 1,
+  "total": 2,
+  "countries": 1,
+  "invited": 2,
   "signed_up": 0,
   "sent": 7
  }
