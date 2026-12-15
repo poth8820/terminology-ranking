@@ -1,15 +1,10 @@
 {
- "updated": "2026-12-15 10:49",
- "ranking": [
-  [
-   "Switzerland",
-   1
-  ]
- ],
+ "updated": "2026-12-15 11:00",
+ "ranking": [],
  "engagement": {
-  "total": 3,
-  "countries": 1,
-  "invited": 3,
+  "total": 1,
+  "countries": 0,
+  "invited": 1,
   "signed_up": 0,
   "sent": 7
  }
