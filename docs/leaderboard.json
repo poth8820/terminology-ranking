@@ -1,9 +1,13 @@
 {
- "updated": "2026-12-16 08:45",
+ "updated": "2026-12-16 10:00",
  "ranking": [
   [
    "Spain",
    2
+  ],
+  [
+   "Bahrain",
+   1
   ],
   [
    "Slovakia",
@@ -15,9 +19,9 @@
   ]
  ],
  "engagement": {
-  "total": 5,
-  "countries": 3,
-  "invited": 5,
+  "total": 9,
+  "countries": 4,
+  "invited": 9,
   "signed_up": 0,
   "sent": 10,
   "wording": [
