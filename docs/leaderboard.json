@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-16 10:00",
+ "updated": "2026-12-16 10:15",
  "ranking": [
   [
    "Spain",
@@ -7,6 +7,10 @@
   ],
   [
    "Bahrain",
+   1
+  ],
+  [
+   "Bhutan",
    1
   ],
   [
@@ -19,9 +23,9 @@
   ]
  ],
  "engagement": {
-  "total": 9,
-  "countries": 4,
-  "invited": 9,
+  "total": 10,
+  "countries": 5,
+  "invited": 10,
   "signed_up": 0,
   "sent": 10,
   "wording": [
